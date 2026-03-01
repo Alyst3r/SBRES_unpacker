@@ -1,6 +1,8 @@
 #include <../bzlib.h>
 #include <zlib.h>
 
+#include <algorithm>
+#include <cctype>
 #include <codecvt>
 #include <cstdint>
 #include <filesystem>
@@ -85,7 +87,7 @@ Color24bit ConvertColor(uint16_t rgb565);
 void ProcessButtonResource(std::istream& file, std::string& resPath);
 void ProcessCursorResource(std::istream& file, std::string& resPath);
 void ProcessInputFieldResource(std::istream& file, std::string& resPath);
-void ProcessPictureResource(std::istream& file, std::string& resPath);
+void ProcessPictureResource(std::istream& file, std::string& resPath, bool isPacked = true);
 void ProcessPictureCollectionResource(std::istream& file, std::string& resPath);
 void ProcessRadioButtonResource(std::istream& file, std::string& resPath);
 void ProcessSliderResource(std::istream& file, std::string& resPath);
@@ -119,74 +121,88 @@ int32_t main(int32_t argc, char** argv)
         return -1;
     }
 
-    char buffer[5] = { 0 };
-    std::string strBuffer;
-    uint32_t uintBuffer = 0;
-    size_t resCount = 0;
+    std::string extension = filepath.extension().string();
 
-    file.read(buffer, 4);
-    strBuffer = buffer;
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return std::tolower(c); });
 
-    if (strBuffer != "SRES")
+    if (extension == ".res")
     {
-        std::cout << "\"" << filepath << "\" is not a valid file." << "\n";
+        char buffer[5] = { 0 };
+        std::string strBuffer;
+        uint32_t uintBuffer = 0;
+        size_t resCount = 0;
 
-        return -1;
-    }
-
-    file.read(reinterpret_cast<char*>(&uintBuffer), 4);
-
-    if (uintBuffer != 0x0100)
-    {
-        std::cout << "Unknown version of resource file.";
-
-        return -1;
-    }
-
-    file.read(reinterpret_cast<char*>(&resCount), 4);
-
-    std::cout << "Unpacking " << filepath << "\n";
-
-    std::string name = filepath.string().substr(0, filepath.string().find_last_of("."));
-
-    for (size_t i = 0; i < resCount; i++)
-    {
         file.read(buffer, 4);
         strBuffer = buffer;
-        strBuffer = strBuffer.substr(0, strBuffer.find_last_of(" "));
-        std::string resPath = "temp/" + name + "/" + std::to_string(i) + "_" + strBuffer + "/";
 
-        if (!std::filesystem::exists(resPath))
-            std::filesystem::create_directories(resPath);
-
-        std::cout << "Type: " << strBuffer << ", index: " << i << "\n";
-
-        if (strBuffer == "BTTN")
-            ProcessButtonResource(file, resPath);
-        else if (strBuffer == "CUR")
-            ProcessCursorResource(file, resPath);
-        else if (strBuffer == "NPTF")
-            ProcessInputFieldResource(file, resPath);
-        else if (strBuffer == "PIC")
-            ProcessPictureResource(file, resPath);
-        else if (strBuffer == "PICC")
-            ProcessPictureCollectionResource(file, resPath);
-        else if (strBuffer == "RDO")
-            ProcessRadioButtonResource(file, resPath);
-        else if (strBuffer == "SLID")
-            ProcessSliderResource(file, resPath);
-        else if (strBuffer == "TEXT")
-            ProcessTextResource(file, resPath);
-        else if (strBuffer == "TOGL")
-            ProcessToggleButtonResource(file, resPath);
-        else if (strBuffer == "WAVE")
-            ProcessWaveTableResource(file, resPath);
-        else
+        if (strBuffer != "SRES")
         {
-            std::cout << "Unknown resource type.\n";
+            std::cout << "\"" << filepath << "\" is not a valid file." << "\n";
 
             return -1;
         }
+
+        file.read(reinterpret_cast<char*>(&uintBuffer), 4);
+
+        if (uintBuffer != 0x0100)
+        {
+            std::cout << "Unknown version of resource file.";
+
+            return -1;
+        }
+
+        file.read(reinterpret_cast<char*>(&resCount), 4);
+
+        std::cout << "Unpacking " << filepath << "\n";
+
+        std::string name = filepath.string().substr(0, filepath.string().find_last_of("."));
+
+        for (size_t i = 0; i < resCount; i++)
+        {
+            file.read(buffer, 4);
+            strBuffer = buffer;
+            strBuffer = strBuffer.substr(0, strBuffer.find_last_of(" "));
+            std::string resPath = "temp/" + name + "/" + std::to_string(i) + "_" + strBuffer + "/";
+
+            if (!std::filesystem::exists(resPath))
+                std::filesystem::create_directories(resPath);
+
+            std::cout << "Type: " << strBuffer << ", index: " << i << "\n";
+
+            if (strBuffer == "BTTN")
+                ProcessButtonResource(file, resPath);
+            else if (strBuffer == "CUR")
+                ProcessCursorResource(file, resPath);
+            else if (strBuffer == "NPTF")
+                ProcessInputFieldResource(file, resPath);
+            else if (strBuffer == "PIC")
+                ProcessPictureResource(file, resPath);
+            else if (strBuffer == "PICC")
+                ProcessPictureCollectionResource(file, resPath);
+            else if (strBuffer == "RDO")
+                ProcessRadioButtonResource(file, resPath);
+            else if (strBuffer == "SLID")
+                ProcessSliderResource(file, resPath);
+            else if (strBuffer == "TEXT")
+                ProcessTextResource(file, resPath);
+            else if (strBuffer == "TOGL")
+                ProcessToggleButtonResource(file, resPath);
+            else if (strBuffer == "WAVE")
+                ProcessWaveTableResource(file, resPath);
+            else
+            {
+                std::cout << "Unknown resource type.\n";
+
+                return -1;
+            }
+        }
+    }
+    else if (extension == ".map" || extension == ".min")
+    {
+        std::string name = filepath.string().substr(0, filepath.string().find_last_of("."));
+        std::string resPath = "temp/" + name + filepath.string().substr(filepath.string().find_last_of(".") + 1, 3);
+
+        ProcessPictureResource(file, resPath, false);
     }
 
     return 0;
@@ -289,24 +305,35 @@ void ProcessInputFieldResource(std::istream& file, std::string& resPath)
     }
 }
 
-void ProcessPictureResource(std::istream& file, std::string& resPath)
+void ProcessPictureResource(std::istream& file, std::string& resPath, bool isPacked)
 {
-    uint32_t id = 0;
-    uint32_t flags = 0;
-
-    file.read(reinterpret_cast<char*>(&id), 4);
-    file.read(reinterpret_cast<char*>(&flags), 4);
-
     ImageData data;
+
+    if (isPacked)
+    {
+        uint32_t id = 0;
+        uint32_t flags = 0;
+
+        file.read(reinterpret_cast<char*>(&id), 4);
+        file.read(reinterpret_cast<char*>(&flags), 4);
+    }
 
     file.read(reinterpret_cast<char*>(&data.m_width), 2);
     file.read(reinterpret_cast<char*>(&data.m_height), 2);
     file.read(reinterpret_cast<char*>(&data.m_packing), 4);
     file.read(reinterpret_cast<char*>(&data.m_packedSize), 4);
 
-    std::string fname = resPath + std::to_string(0) + ".bmp";
+    std::string fname;
 
-    std::cout << "Frame index: " << 0 << ", ";
+    if (isPacked)
+    {
+        fname = resPath + std::to_string(0) + ".bmp";
+
+        std::cout << "Frame index: " << 0 << ", ";
+    }
+    else
+        fname = resPath + ".bmp";
+    
     WriteBMPFile(file, data, fname);
 }
 
