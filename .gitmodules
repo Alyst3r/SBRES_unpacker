@@ -1,0 +1,3 @@
+[submodule "libs/bzip2"]
+	path = libs/bzip2
+	url = https://gitlab.com/bzip2/bzip2
